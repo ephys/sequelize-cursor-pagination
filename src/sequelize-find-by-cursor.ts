@@ -59,14 +59,14 @@ export interface SequelizePageConfig<E extends Model> extends SequelizeOptions {
   /**
    * This is a cursor. If provided, only entities that are located after this cursor will be returned.
    *
-   * The cursor is an object that must contain one value for each column used in the `order` property, plus the primary keys of the entity.
+   * The cursor must contain one value for each column in the effective order (see `cursorKeys`).
    */
   after?: { [key: string]: any } | null | undefined;
 
   /**
    * This is a cursor. If provided, only entities that are located before this cursor will be returned.
    *
-   * The cursor is an object that must contain one value for each column used in the `order` property, plus the primary keys of the entity.
+   * The cursor must contain one value for each column in the effective order (see `cursorKeys`).
    */
   before?: { [key: string]: any } | null | undefined;
 
@@ -94,7 +94,35 @@ export interface SequelizePageConfig<E extends Model> extends SequelizeOptions {
   offset?: number | null | undefined;
 
   order: readonly OrderTuple[];
+
+  /**
+   * Controls how to handle an order that does not contain every column of a
+   * detected primary key or unique index. A unique order breaks ties between
+   * rows; without it, pagination may skip or repeat rows.
+   *
+   * - `enforce` (default): throw if no unique key is detected. Add all columns
+   *   of a primary key or unique index to `order` to fix the error.
+   * - `append-primary-key`: append any missing primary-key columns in ascending
+   *   order. This changes `cursorKeys` and requires the model to have a primary
+   *   key if the order does not already contain a detected unique key.
+   * - `ignore`: do not check or modify the order. Use this only when the order
+   *   is known to be unique but cannot be detected from the model metadata.
+   *
+   * Detection uses Sequelize model metadata and does not prove that an index
+   * guarantees uniqueness for all rows, e.g. partial indexes or nullable columns.
+   * Ensure the order is unique for the rows being paginated.
+   * 
+   * @default 'enforce'
+   */
+  orderUniqueness?: 'append-primary-key' | 'enforce' | 'ignore' | undefined;
 }
+
+const ORDER_ERROR_EXPLANATION = `Without a unique order, pagination may skip or repeat rows.
+Ensure your order is stable by doing one of the following options:
+
+- Add unique columns to 'order' manually (recommended).
+- Set 'orderUniqueness' to 'append-primary-key' to append missing primary-key columns automatically (warning: this will leak the contents of that column).
+- Set 'orderUniqueness' to 'ignore' if you know that your order is unique but the library is not detecting it properly.`;
 
 export class SequelizePage<T extends Model> {
   readonly cursorKeys: readonly string[];
@@ -112,6 +140,7 @@ export class SequelizePage<T extends Model> {
       first,
       last,
       offset,
+      orderUniqueness = 'enforce',
       findAll = async (query) => config.model.findAll(query),
       count = async (query) => config.model.count(query),
       ...sequelizeOptions
@@ -147,24 +176,37 @@ export class SequelizePage<T extends Model> {
       throw new Error(`'offset' must be a non-negative safe integer`);
     }
 
-    const primaryKeys: string[] = getPrimaryAttributes(model)
-      // sort by db name to ensure they are in the same order between restarts
-      .sort((c1, c2) => c1.columnName.localeCompare(c2.columnName))
-      .map((col) => col.attributeName);
-
-    const uniques: string[][] = [
-      primaryKeys,
-      ...getUniqueColumns(model).map((composite) =>
-        composite.map((col) => col.attributeName),
-      ),
-    ];
-
-    // sort by PK last to ensure the [where PK] (see #getPage) always returns the elements in the same order.
     const sortOrder: OrderTuple[] = [...order];
-    if (!sortOrderIncludesUnique(sortOrder, uniques)) {
-      for (const primaryKey of primaryKeys) {
-        if (!sortOrderHasField(sortOrder, primaryKey)) {
-          sortOrder.push([primaryKey, 'ASC']);
+    if (orderUniqueness !== 'ignore') {
+      const primaryKeys = getPrimaryAttributes(model)
+        // sort by db name to ensure they are in the same order between restarts
+        .sort((c1, c2) => c1.columnName.localeCompare(c2.columnName))
+        .map((col) => col.attributeName);
+
+      const uniques = [
+        primaryKeys,
+        ...getUniqueColumns(model).map((composite) =>
+          composite.map((col) => col.attributeName),
+        ),
+      ];
+
+      if (!sortOrderIncludesUnique(sortOrder, uniques)) {
+        if (orderUniqueness !== 'append-primary-key') {
+          throw new Error(
+            `The order must include all columns of a primary key or unique index. ${ORDER_ERROR_EXPLANATION}`,
+          );
+        }
+
+        if (primaryKeys.length === 0) {
+          throw new Error(
+            `Cannot append a primary key: the model has no primary key. ${ORDER_ERROR_EXPLANATION}`,
+          );
+        }
+
+        for (const primaryKey of primaryKeys) {
+          if (!sortOrderHasField(sortOrder, primaryKey)) {
+            sortOrder.push([primaryKey, 'ASC']);
+          }
         }
       }
     }
@@ -354,7 +396,10 @@ function sortOrderIncludesUnique(
   compositeUniques: string[][],
 ): boolean {
   for (const compositeUnique of compositeUniques) {
-    if (sortOrderHasAllFields(order, compositeUnique)) {
+    if (
+      compositeUnique.length > 0 &&
+      sortOrderHasAllFields(order, compositeUnique)
+    ) {
       return true;
     }
   }

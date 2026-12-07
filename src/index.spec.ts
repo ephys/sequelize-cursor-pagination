@@ -115,8 +115,128 @@ before(async () => {
 });
 
 describe('SequelizePage', () => {
+  describe('orderUniqueness', () => {
+    it('requires a unique order by default and explains how to fix it', () => {
+      assert.throws(
+        () =>
+          new SequelizePage({
+            model: UserModel,
+            first: 2,
+            order: [['firstName', 'ASC']],
+          }),
+        {
+          message: `The order must include all columns of a primary key or unique index. Without a unique order, pagination may skip or repeat rows.
+Ensure your order is stable by doing one of the following options:
+
+- Add unique columns to 'order' manually (recommended).
+- Set 'orderUniqueness' to 'append-primary-key' to append missing primary-key columns automatically (warning: this will leak the contents of that column).
+- Set 'orderUniqueness' to 'ignore' if you know that your order is unique but the library is not detecting it properly.`,
+        },
+      );
+    });
+
+    it('accepts a primary key, a unique index, or a complete composite unique index', () => {
+      for (const order of [
+        [['id', 'DESC']],
+        [['externalId', 'ASC']],
+        [
+          ['compositeUnique1', 'ASC'],
+          ['compositeUnique2', 'DESC'],
+        ],
+      ] as const) {
+        const page = new SequelizePage({
+          model: UserModel,
+          first: 2,
+          order,
+        });
+
+        assert.deepStrictEqual(
+          page.cursorKeys,
+          order.map(([column]) => column),
+        );
+      }
+
+      assert.throws(
+        () =>
+          new SequelizePage({
+            model: UserModel,
+            first: 2,
+            order: [['compositeUnique1', 'ASC']],
+            orderUniqueness: 'enforce',
+          }),
+        /order must include all columns/,
+      );
+    });
+
+    it('appends only missing primary-key columns and requires a primary key', () => {
+      const compositeModel = sequelize.define('OrderCompositePk', {
+        id1: { type: DataTypes.INTEGER, primaryKey: true },
+        id2: { type: DataTypes.INTEGER, primaryKey: true },
+        name: DataTypes.STRING,
+      });
+      const page = new SequelizePage({
+        model: compositeModel,
+        first: 2,
+        order: [
+          ['name', 'ASC'],
+          ['id2', 'DESC'],
+        ],
+        orderUniqueness: 'append-primary-key',
+      });
+      assert.deepStrictEqual(page.cursorKeys, ['name', 'id2', 'id1']);
+
+      const noPrimaryKey = sequelize.define('OrderNoPk', {
+        name: DataTypes.STRING,
+      });
+      noPrimaryKey.removeAttribute('id');
+      assert.throws(
+        () =>
+          new SequelizePage({
+            model: noPrimaryKey,
+            first: 2,
+            order: [['name', 'ASC']],
+          }),
+        /order must include all columns/,
+      );
+      assert.throws(
+        () =>
+          new SequelizePage({
+            model: noPrimaryKey,
+            first: 2,
+            order: [['name', 'ASC']],
+            orderUniqueness: 'append-primary-key',
+          }),
+        /model has no primary key/,
+      );
+    });
+
+    it('leaves the order unchanged when ignored and does not pass the option to Sequelize', async () => {
+      const page = new SequelizePage({
+        model: UserModel,
+        first: 2,
+        order: [['firstName', 'ASC']],
+        orderUniqueness: 'ignore',
+        findAll: async (query) => {
+          assert.strictEqual('orderUniqueness' in query, false);
+
+          return UserModel.findAll(query);
+        },
+        count: async (query) => {
+          assert.strictEqual('orderUniqueness' in query, false);
+
+          return UserModel.count(query);
+        },
+      });
+
+      assert.deepStrictEqual(page.cursorKeys, ['firstName']);
+      assert.strictEqual((await page.getNodes()).length, 2);
+      assert.strictEqual(await page.getTotalCount(), 6);
+    });
+  });
+
   it('includes PK in ORDER BY to ensures constant order', async (t) => {
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       attributes: ['firstName', 'lastName', 'id'],
       model: UserModel,
       first: 10,
@@ -138,6 +258,7 @@ describe('SequelizePage', () => {
 
   it("does not include extra PK in ORDER BY if it's already present", async (t) => {
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       attributes: ['firstName', 'lastName', 'id'],
       model: UserModel,
       first: 10,
@@ -160,6 +281,7 @@ describe('SequelizePage', () => {
 
   it('supports returning the first x elements of the set', async (t) => {
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       attributes: ['firstName', 'lastName', 'id'],
       model: UserModel,
       first: 2,
@@ -176,6 +298,7 @@ describe('SequelizePage', () => {
 
   it('supports returning the last x elements of the set', async (t) => {
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       attributes: ['firstName', 'lastName', 'id'],
       model: UserModel,
       last: 2,
@@ -192,6 +315,7 @@ describe('SequelizePage', () => {
 
   it('supports returning the first x elements after another cursor', async (t) => {
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       attributes: ['firstName', 'lastName', 'id'],
       model: UserModel,
       first: 2,
@@ -213,6 +337,7 @@ describe('SequelizePage', () => {
 
   it('supports returning the last x elements after another cursor', async (t) => {
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       attributes: ['firstName', 'lastName', 'id'],
       model: UserModel,
       last: 2,
@@ -234,6 +359,7 @@ describe('SequelizePage', () => {
 
   it('supports returning the first x elements before another cursor', async (t) => {
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       attributes: ['firstName', 'lastName', 'id'],
       model: UserModel,
       first: 2,
@@ -255,6 +381,7 @@ describe('SequelizePage', () => {
 
   it('supports returning the last x elements before another cursor', async (t) => {
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       attributes: ['firstName', 'lastName', 'id'],
       model: UserModel,
       last: 2,
@@ -276,6 +403,7 @@ describe('SequelizePage', () => {
 
   it('supports filtering', async (t) => {
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       attributes: ['firstName', 'lastName', 'id'],
       model: UserModel,
       first: 10,
@@ -304,6 +432,7 @@ describe('SequelizePage', () => {
 
   it('returns the keys used for the cursor (no unique specified: adds PK)', async () => {
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       attributes: ['firstName', 'id'],
       model: UserModel,
       first: 10,
@@ -315,6 +444,7 @@ describe('SequelizePage', () => {
 
   it('returns the keys used for the cursor (Unique specified)', async () => {
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       attributes: ['firstName', 'externalId'],
       model: UserModel,
       first: 10,
@@ -329,6 +459,7 @@ describe('SequelizePage', () => {
 
   it('returns the keys used for the cursor (Composite unique partly specified: adds PK)', async () => {
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       attributes: ['firstName', 'compositeUnique1'],
       model: UserModel,
       first: 10,
@@ -347,6 +478,7 @@ describe('SequelizePage', () => {
 
   it('returns the keys used for the cursor (Composite unique fully specified)', async () => {
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       attributes: ['firstName', 'compositeUnique1', 'compositeUnique2'],
       model: UserModel,
       first: 10,
@@ -370,6 +502,7 @@ describe('SequelizePage', () => {
   it('offset: skips the first N items when using first', async (t) => {
     // first:2 offset:2 → skip Alan, Bernard → Cedric Anderson(3), Cedric Brown(2)
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       attributes: ['firstName', 'lastName', 'id'],
       model: UserModel,
       first: 2,
@@ -388,6 +521,7 @@ describe('SequelizePage', () => {
   it('offset: skips the last N items when using last', async (t) => {
     // last:2 offset:2 → skip Dimitri(1), Dimitri(6) from end → Cedric Anderson(3), Cedric Brown(2)
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       attributes: ['firstName', 'lastName', 'id'],
       model: UserModel,
       last: 2,
@@ -407,6 +541,7 @@ describe('SequelizePage', () => {
     // after: Cedric Anderson(3) → set is [Cedric Brown(2), Dimitri(1), Dimitri(6)]
     // offset:1, first:2 → skip Cedric Brown(2) → Dimitri(1), Dimitri(6)
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       attributes: ['firstName', 'lastName', 'id'],
       model: UserModel,
       first: 2,
@@ -431,6 +566,7 @@ describe('SequelizePage', () => {
     // after: Cedric Anderson(3) → set is [Cedric Brown(2), Dimitri(1), Dimitri(6)]
     // offset:1, last:2 → skip Dimitri(6) from end → Cedric Brown(2), Dimitri(1)
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       attributes: ['firstName', 'lastName', 'id'],
       model: UserModel,
       last: 2,
@@ -455,6 +591,7 @@ describe('SequelizePage', () => {
     // before: Dimitri(6) → set is [Alan(5), Bernard(4), Cedric Anderson(3), Cedric Brown(2), Dimitri(1)]
     // offset:1, last:2 → skip Dimitri(1) from end → Cedric Anderson(3), Cedric Brown(2)
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       attributes: ['firstName', 'lastName', 'id'],
       model: UserModel,
       last: 2,
@@ -479,6 +616,7 @@ describe('SequelizePage', () => {
     // before: Dimitri(6) → set is [Alan(5), Bernard(4), Cedric Anderson(3), Cedric Brown(2), Dimitri(1)]
     // offset:1, first:2 → skip Alan(5) → Bernard(4), Cedric Anderson(3)
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       attributes: ['firstName', 'lastName', 'id'],
       model: UserModel,
       first: 2,
@@ -502,6 +640,7 @@ describe('SequelizePage', () => {
   it('offset: offset beyond available items returns empty result', async () => {
     // 6 total items, offset:10, first:2 → nothing to return
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       attributes: ['firstName', 'lastName', 'id'],
       model: UserModel,
       first: 2,
@@ -519,6 +658,7 @@ describe('SequelizePage', () => {
 
   it('offset: offset=0 is equivalent to no offset (first)', async () => {
     const withOffset = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       attributes: ['firstName', 'lastName', 'id'],
       model: UserModel,
       first: 3,
@@ -530,6 +670,7 @@ describe('SequelizePage', () => {
     });
 
     const withoutOffset = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       attributes: ['firstName', 'lastName', 'id'],
       model: UserModel,
       first: 3,
@@ -557,6 +698,7 @@ describe('SequelizePage', () => {
     assert.throws(
       () =>
         new SequelizePage({
+          orderUniqueness: 'append-primary-key',
           attributes: ['firstName', 'lastName', 'id'],
           model: UserModel,
           first: 2,
@@ -570,6 +712,7 @@ describe('SequelizePage', () => {
   it('nodes/hasNextPage/hasPreviousPage: are lazily evaluated — do not query the DB until called', async () => {
     let findAllCallCount = 0;
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       model: UserModel,
       first: 2,
       order: [['firstName', 'ASC']],
@@ -589,6 +732,7 @@ describe('SequelizePage', () => {
   it('nodes/hasNextPage/hasPreviousPage: share a single DB query when called in parallel', async () => {
     let findAllCallCount = 0;
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       model: UserModel,
       first: 2,
       order: [['firstName', 'ASC']],
@@ -614,6 +758,7 @@ describe('SequelizePage', () => {
     //   hasNextPage()     → isLast=true, offset=0, no `before` cursor → returns false immediately
     let findAllCallCount = 0;
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       model: UserModel,
       last: 2,
       order: [['firstName', 'ASC']],
@@ -639,6 +784,7 @@ describe('SequelizePage', () => {
     //   hasPreviousPage() → after is set → separate getPage call with reversed cursor
     let findAllCallCount = 0;
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       model: UserModel,
       first: 2,
       after: { id: 3, firstName: 'Cedric', lastName: 'Anderson' },
@@ -668,6 +814,7 @@ describe('SequelizePage', () => {
     //   hasNextPage()     → before is set → separate getPage call with reversed cursor
     let findAllCallCount = 0;
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       model: UserModel,
       last: 2,
       before: { id: 1, firstName: 'Dimitri', lastName: 'LastName' },
@@ -695,6 +842,7 @@ describe('SequelizePage', () => {
     // Once the promise resolves, subsequent calls start a fresh query.
     let findAllCallCount = 0;
     const page = new SequelizePage({
+      orderUniqueness: 'append-primary-key',
       model: UserModel,
       first: 2,
       order: [['firstName', 'ASC']],
@@ -717,6 +865,7 @@ describe('SequelizePage', () => {
 
     it('returns the total count of all records when no filter is applied', async () => {
       const page = new SequelizePage({
+        orderUniqueness: 'append-primary-key',
         model: UserModel,
         first: 2, // only fetches 2 nodes, but total should still be 6
         order: [['firstName', 'ASC']],
@@ -728,6 +877,7 @@ describe('SequelizePage', () => {
     it('respects the where filter but ignores cursor constraints', async () => {
       // birthDate >= 1990-01-01 matches: Alan(2000), Dimitri(1990), Dimitri(2010) → 3 records
       const page = new SequelizePage({
+        orderUniqueness: 'append-primary-key',
         model: UserModel,
         first: 1, // only fetches 1 node
         where: { birthDate: { [Op.gte]: '1990-01-01' } },
@@ -740,6 +890,7 @@ describe('SequelizePage', () => {
     it('ignores after cursor (counts entire matching set, not the cursor-filtered subset)', async () => {
       // after: Cedric Anderson(3) normally filters to 3 records, but totalCount should still be 6
       const page = new SequelizePage({
+        orderUniqueness: 'append-primary-key',
         model: UserModel,
         first: 10,
         after: { id: 3, firstName: 'Cedric', lastName: 'Anderson' },
@@ -756,6 +907,7 @@ describe('SequelizePage', () => {
     it('ignores before cursor (counts entire matching set, not the cursor-filtered subset)', async () => {
       // before: Cedric Anderson(3) normally filters to 2 records, but totalCount should still be 6
       const page = new SequelizePage({
+        orderUniqueness: 'append-primary-key',
         model: UserModel,
         first: 10,
         before: { id: 3, firstName: 'Cedric', lastName: 'Anderson' },
@@ -773,6 +925,7 @@ describe('SequelizePage', () => {
       const countSpy = t.mock.method(UserModel, 'count');
 
       new SequelizePage({
+        orderUniqueness: 'append-primary-key',
         model: UserModel,
         first: 2,
         order: [['firstName', 'ASC']],
@@ -785,6 +938,7 @@ describe('SequelizePage', () => {
       let countCallCount = 0;
       const where = { firstName: 'Alan' };
       const page = new SequelizePage({
+        orderUniqueness: 'append-primary-key',
         model: UserModel,
         first: 2,
         attributes: ['firstName'],

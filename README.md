@@ -30,13 +30,11 @@ const page = new SequelizePage({
   // you can also use 'last'
   first: 10,
 
-  // The sort order is mandatory and should include a unique index
-  // If no unique index is included, the primary key will be added to the sort order by default.
-  // The unique index is necessary to break ties and ensure a deterministic sort order,
-  // which is required for any pagination to work correctly.
+  // A unique order breaks ties so pagination doesn't skip or repeat rows.
   order: [
     ['firstName', 'ASC'],
     ['lastName', 'ASC'],
+    ['id', 'ASC'],
   ],
 });
 
@@ -81,24 +79,46 @@ In cursor pagination (using `after`/`before`), you don't use page numbers or off
 Instead, you pass a stateless cursor that represents the position in the list where the page should start.
 
 This library expects the cursor to be an object that contain the fields used to sort the results (accessible via the `cursorKeys` property).
-This is the list of fields specified in the `order` option, plus a unique field (either a unique index or the primary key) to ensure a deterministic sort order.
-If no unique index is included in the `order` option, the primary key will be added to the sort order by default.
+This is the list of fields in the effective order. By default, `order` must include all columns of a primary key or unique index.
+The `orderUniqueness` option can instead append the primary key or trust an order the library cannot verify.
 
-In the following example, the sort order uses `firstName` and the table has `id` as the sole primary key.
-Therefore, the cursor will be an object with the shape `{ firstName: string, id: number }`.
+### Ensuring a unique order
+
+Pagination needs a unique sort order to distinguish rows that otherwise tie.
+Without one, a cursor can skip or repeat rows, and offset pages can be unstable.
+By default, the library checks `order` against primary keys and unique indexes
+declared in Sequelize's model metadata. For composite keys, every column must be
+present in the order.
+
+Use `orderUniqueness` to choose how missing uniqueness is handled:
+
+- `'enforce'` (default): throw when no key is detected. Add all columns of a
+  primary key or unique index to `order`.
+- `'append-primary-key'`: append any missing primary-key columns in ascending
+  order when no unique key is detected. This preserves the previous behavior;
+  the model must have a primary key, and cursors must include the added columns.
+- `'ignore'`: skip the check and leave `order` unchanged. Use this only when you
+  know the order is unique but the library cannot detect it from model metadata.
+
+The metadata check does not prove that an index guarantees uniqueness for every
+row (for example, a partial index or nullable unique column may not). Ensure the
+order is actually unique for the rows being paginated.
 
 ### Building the cursor
 
+In the following example, the sort order uses `firstName` and the table has `id` as the sole primary key.
+Therefore, the cursor will be an object with the shape `{ firstName: string, id: number }`.
 Use the `cursorKeys` field of the page to know exactly which fields are required in the cursor:
 
 ```typescript
 const page = new SequelizePage({
   model: UserModel,
   first: 10,
+  orderUniqueness: 'append-primary-key',
   order: [['firstName', 'ASC']],
 });
 
-console.log(page.cursorKeys); // ["firstName", "id"] (note: include a unique column to avoid exposing the primary key if you don't want to expose it)
+console.log(page.cursorKeys); // ["firstName", "id"]
 ```
 
 It is up to you to build & serialize the cursor in a way that makes sense for your application.
@@ -133,7 +153,10 @@ const page = new SequelizePage({
     id: 6,
     firstName: 'Bernard',
   },
-  order: [['firstName', 'ASC']],
+  order: [
+    ['firstName', 'ASC'],
+    ['id', 'ASC'],
+  ],
 });
 ```
 
@@ -151,7 +174,10 @@ const page = new SequelizePage({
     id: 6,
     firstName: 'Bernard',
   },
-  order: [['firstName', 'ASC']],
+  order: [
+    ['firstName', 'ASC'],
+    ['id', 'ASC'],
+  ],
 });
 ```
 
@@ -165,7 +191,10 @@ const page = new SequelizePage({
   model: UserModel,
   first: 10,
   offset: 5,
-  order: [['firstName', 'ASC']],
+  order: [
+    ['firstName', 'ASC'],
+    ['id', 'ASC'],
+  ],
 });
 ```
 
@@ -177,7 +206,10 @@ const page = new SequelizePage({
   model: UserModel,
   last: 10,
   offset: 5,
-  order: [['firstName', 'ASC']],
+  order: [
+    ['firstName', 'ASC'],
+    ['id', 'ASC'],
+  ],
 });
 ```
 
@@ -190,7 +222,10 @@ const page = new SequelizePage({
   first: 10,
   after: { id: 6, firstName: 'Bernard' },
   offset: 5,
-  order: [['firstName', 'ASC']],
+  order: [
+    ['firstName', 'ASC'],
+    ['id', 'ASC'],
+  ],
 });
 ```
 
@@ -203,7 +238,10 @@ const page = new SequelizePage({
   last: 10,
   before: { id: 6, firstName: 'Bernard' },
   offset: 5,
-  order: [['firstName', 'ASC']],
+  order: [
+    ['firstName', 'ASC'],
+    ['id', 'ASC'],
+  ],
 });
 ```
 
@@ -217,7 +255,10 @@ const page = new SequelizePage({
   first: 10,
   after: { id: 6, firstName: 'Bernard', lastName: '' },
   where: { isActive: true },
-  order: [['firstName', 'ASC']],
+  order: [
+    ['firstName', 'ASC'],
+    ['id', 'ASC'],
+  ],
 });
 
 console.log(await page.hasNextPage()); // whether there are more active users after the current page
@@ -238,7 +279,10 @@ const page = new SequelizePage({
   first: 10,
   after: { id: 6, firstName: 'Bernard', lastName: '' },
   where: { isActive: true },
-  order: [['firstName', 'ASC']],
+  order: [
+    ['firstName', 'ASC'],
+    ['id', 'ASC'],
+  ],
 });
 
 console.log((await page.getNodes()).length); // up to 10 (cursor-filtered page)
@@ -269,6 +313,7 @@ const page = new SequelizePage({
   order: [
     ['firstName', 'ASC'],
     ['lastName', 'ASC'],
+    ['id', 'ASC'],
   ],
   findAll: (query) => {
     // customise `query` before passing it to findAll.
