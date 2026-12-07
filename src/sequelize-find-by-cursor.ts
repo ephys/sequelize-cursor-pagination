@@ -360,12 +360,10 @@ function sortOrderHasField(order: OrderTuple[], field: string): boolean {
 }
 
 function reverseOrder(order: readonly OrderTuple[]): readonly OrderTuple[] {
-  return order.map(
-    ([column, direction]): OrderTuple => [
-      column,
-      direction === 'ASC' ? 'DESC' : 'ASC',
-    ],
-  );
+  return order.map(([column, direction]): OrderTuple => [
+    column,
+    direction === 'ASC' ? 'DESC' : 'ASC',
+  ]);
 }
 
 enum CursorType {
