@@ -31,7 +31,7 @@ export type ModelCounter = (
   query: Omit<CountOptions, 'group'>,
 ) => Promise<number>;
 
-export type OrderTuple = [string, 'ASC' | 'DESC'];
+export type OrderTuple = readonly [string, 'ASC' | 'DESC'];
 
 type Cursor = { [key: string]: any };
 
@@ -532,7 +532,7 @@ function orderTupleToSequelizeOrder(
 
     const associationReference = matchAssociationReference(column);
     if (!associationReference) {
-      return order;
+      return [column, direction];
     }
 
     return [
