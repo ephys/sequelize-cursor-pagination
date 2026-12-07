@@ -5,6 +5,7 @@
     "outDir": "./lib",
     "rootDir": "./src",
     "declaration": true,
+    "exactOptionalPropertyTypes": true,
     "module": "nodenext",
     "lib": ["ES2022"],
     "esModuleInterop": true,

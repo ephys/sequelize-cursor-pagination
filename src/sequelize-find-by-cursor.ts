@@ -61,29 +61,29 @@ export interface SequelizePageConfig<E extends Model> extends SequelizeOptions {
    *
    * The cursor is an object that must contain one value for each column used in the `order` property, plus the primary keys of the entity.
    */
-  after?: { [key: string]: any } | null;
+  after?: { [key: string]: any } | null | undefined;
 
   /**
    * This is a cursor. If provided, only entities that are located before this cursor will be returned.
    *
    * The cursor is an object that must contain one value for each column used in the `order` property, plus the primary keys of the entity.
    */
-  before?: { [key: string]: any } | null;
+  before?: { [key: string]: any } | null | undefined;
 
   /**
    * Use this to customize the total count query if the provided options are not sufficient.
    * This option should be used as a last resort.
    */
-  count?: ModelCounter;
+  count?: ModelCounter | undefined;
 
   /**
    * Use this to customize the query for your own needs if the provided options are not sufficient.
    * This option should be used as a last resort.
    */
-  findAll?: ModelFinder<E>;
+  findAll?: ModelFinder<E> | undefined;
 
-  first?: number | null;
-  last?: number | null;
+  first?: number | null | undefined;
+  last?: number | null | undefined;
   model: ModelStatic<E>;
 
   /**
@@ -91,7 +91,7 @@ export interface SequelizePageConfig<E extends Model> extends SequelizeOptions {
    * Can be combined with `after` or `before`.
    * Defaults to 0.
    */
-  offset?: number | null;
+  offset?: number | null | undefined;
 
   order: readonly OrderTuple[];
 }
@@ -338,11 +338,14 @@ export class SequelizePage<T extends Model> {
    * @param options.transaction - Transaction to use for this query.
    */
   async getTotalCount(options?: Transactionable): Promise<number> {
-    return this.#queryMetadata.count({
+    const countOptions = {
       ...this.#queryMetadata.sequelizeOptions,
       ...options,
-      attributes: undefined,
-    });
+    };
+
+    delete countOptions.attributes;
+
+    return this.#queryMetadata.count(countOptions);
   }
 }
 

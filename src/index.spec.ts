@@ -787,12 +787,15 @@ describe('SequelizePage', () => {
       const page = new SequelizePage({
         model: UserModel,
         first: 2,
+        attributes: ['firstName'],
         where,
         order: [['firstName', 'ASC']],
         count: async (query) => {
           countCallCount++;
           assert.strictEqual(query.where, where);
-          assert.strictEqual(query.attributes, undefined);
+
+          // attributes must not be passed to count, only to findAll
+          assert.strictEqual('attributes' in query, false);
 
           return 42;
         },
