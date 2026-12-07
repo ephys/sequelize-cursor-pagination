@@ -111,7 +111,7 @@ export interface SequelizePageConfig<E extends Model> extends SequelizeOptions {
    * Detection uses Sequelize model metadata and does not prove that an index
    * guarantees uniqueness for all rows, e.g. partial indexes or nullable columns.
    * Ensure the order is unique for the rows being paginated.
-   * 
+   *
    * @default 'enforce'
    */
   orderUniqueness?: 'append-primary-key' | 'enforce' | 'ignore' | undefined;

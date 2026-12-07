@@ -6,15 +6,17 @@
   "type": "module",
   "packageManager": "pnpm@12.26.0",
   "scripts": {
-    "test": "npm run test:eslint && npm run test:prettier && npm run test:unit",
+    "db-start": "docker compose up -d sequelize-cursor-psql",
+    "db-stop": "docker compose stop sequelize-cursor-psql",
+    "test": "pnpm run test:eslint && pnpm run test:prettier && pnpm run test:unit",
     "test:eslint": "eslint src",
     "test:prettier": "prettier --check .",
     "test:unit": "node --import tsx --test --test-concurrency=1 src/**/*.spec.ts",
-    "format": "npm run format:eslint && npm run format:prettier",
+    "format": "pnpm run format:eslint && pnpm run format:prettier",
     "format:eslint": "eslint src --fix",
     "format:prettier": "prettier --write .",
     "build": "tsc",
-    "prepublishOnly": "npm test && npm run build"
+    "prepublishOnly": "pnpm test && pnpm run build"
   },
   "repository": {
     "type": "git",
