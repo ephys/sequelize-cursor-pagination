@@ -2,6 +2,7 @@ import type {
   Model,
   ModelStatic,
   FindOptions,
+  CountOptions,
   OrderItem as SequelizeOrderItem,
   Logging,
   Transactionable,
@@ -26,6 +27,10 @@ import {
 
 export type ModelFinder<E> = (query: FindOptions) => Promise<readonly E[]>;
 
+export type ModelCounter = (
+  query: Omit<CountOptions, 'group'>,
+) => Promise<number>;
+
 export type OrderTuple = [string, 'ASC' | 'DESC'];
 
 type Cursor = { [key: string]: any };
@@ -37,6 +42,7 @@ interface QueryMetadata<Entity extends Model> {
   after: Cursor | null;
   before: Cursor | null;
 
+  count: ModelCounter;
   findAll: ModelFinder<Entity>;
 
   isLast: boolean;
@@ -63,6 +69,12 @@ export interface SequelizePageConfig<E extends Model> extends SequelizeOptions {
    * The cursor is an object that must contain one value for each column used in the `order` property, plus the primary keys of the entity.
    */
   before?: { [key: string]: any } | null;
+
+  /**
+   * Use this to customize the total count query if the provided options are not sufficient.
+   * This option should be used as a last resort.
+   */
+  count?: ModelCounter;
 
   /**
    * Use this to customize the query for your own needs if the provided options are not sufficient.
@@ -101,6 +113,7 @@ export class SequelizePage<T extends Model> {
       last,
       offset,
       findAll = async (query) => config.model.findAll(query),
+      count = async (query) => config.model.count(query),
       ...sequelizeOptions
     } = config;
 
@@ -164,6 +177,7 @@ export class SequelizePage<T extends Model> {
       sortOrder,
       after: after ?? null,
       before: before ?? null,
+      count,
       findAll,
       sequelizeOptions,
     };
@@ -324,7 +338,7 @@ export class SequelizePage<T extends Model> {
    * @param options.transaction - Transaction to use for this query.
    */
   async getTotalCount(options?: Transactionable): Promise<number> {
-    return this.#queryMetadata.model.count({
+    return this.#queryMetadata.count({
       ...this.#queryMetadata.sequelizeOptions,
       ...options,
       attributes: undefined,

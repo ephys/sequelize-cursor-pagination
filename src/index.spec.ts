@@ -780,6 +780,28 @@ describe('SequelizePage', () => {
 
       assert.strictEqual(countSpy.mock.calls.length, 0);
     });
+
+    it('can customize the count query', async () => {
+      let countCallCount = 0;
+      const where = { firstName: 'Alan' };
+      const page = new SequelizePage({
+        model: UserModel,
+        first: 2,
+        where,
+        order: [['firstName', 'ASC']],
+        count: async (query) => {
+          countCallCount++;
+          assert.strictEqual(query.where, where);
+          assert.strictEqual(query.attributes, undefined);
+
+          return 42;
+        },
+      });
+
+      assert.strictEqual(countCallCount, 0);
+      assert.strictEqual(await page.getTotalCount(), 42);
+      assert.strictEqual(countCallCount, 1);
+    });
   });
 });
 
